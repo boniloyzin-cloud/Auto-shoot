@@ -1,0 +1,208 @@
+-- DAVI Auto Shoot Closest Players (Standalone Mobile Script for Delta Executor)
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local guiParent = (gethui and gethui()) or CoreGui
+
+if guiParent:FindFirstChild("DaviAutoShootClosestGui") then
+	guiParent.DaviAutoShootClosestGui:Destroy()
+end
+
+local Config = {
+	AutoShootClosest = false,
+	MaxRange = 140,
+	FireInterval = 0.14,
+}
+
+local function getCharacter(plr)
+	return plr and plr.Character
+end
+
+local function getRoot(plr)
+	local char = getCharacter(plr)
+	return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
+end
+
+local function getAimPart(plr)
+	local char = getCharacter(plr)
+	return char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
+end
+
+local function getHumanoid(plr)
+	local char = getCharacter(plr)
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function findGunOrWeapon()
+	local char = getCharacter(LocalPlayer)
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") then
+				return item
+			end
+		end
+	end
+	local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+	if bp then
+		for _, item in ipairs(bp:GetChildren()) do
+			if item:IsA("Tool") then
+				local n = item.Name:lower()
+				if n:find("gun") or n:find("revolver") or n:find("pistol") or n:find("rifle") or n:find("blaster") or n:find("bow") then
+					return item
+				end
+			end
+		end
+		for _, item in ipairs(bp:GetChildren()) do
+			if item:IsA("Tool") then
+				return item
+			end
+		end
+	end
+	return nil
+end
+
+-- Returns all alive enemy/other players sorted from closest to farthest
+local function getClosestPlayers(maxDist)
+	local myRoot = getRoot(LocalPlayer)
+	if not myRoot then return {} end
+
+	local candidates = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local hum = getHumanoid(plr)
+			local aimPart = getAimPart(plr)
+			local tRoot = getRoot(plr)
+			if hum and hum.Health > 0 and aimPart and tRoot then
+				local dist = (tRoot.Position - myRoot.Position).Magnitude
+				if dist <= maxDist then
+					table.insert(candidates, {
+						player = plr,
+						aimPart = aimPart,
+						dist = dist,
+					})
+				end
+			end
+		end
+	end
+
+	table.sort(candidates, function(a, b)
+		return a.dist < b.dist
+	end)
+
+	return candidates
+end
+
+local function shootAtPart(tool, targetPart)
+	if not tool or not targetPart then return end
+	local char = getCharacter(LocalPlayer)
+	if not char then return end
+
+	if tool.Parent ~= char then
+		local hum = getHumanoid(LocalPlayer)
+		if hum then
+			hum:EquipTool(tool)
+		end
+	end
+
+	local cam = Workspace.CurrentCamera
+	local origCF = cam and cam.CFrame
+	if cam then
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, targetPart.Position)
+	end
+
+	pcall(function()
+		tool:Activate()
+	end)
+
+	if cam and origCF then
+		task.defer(function()
+			if Workspace.CurrentCamera then
+				Workspace.CurrentCamera.CFrame = origCF
+			end
+		end)
+	end
+end
+
+-- Compact mobile toggle UI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "DaviAutoShootClosestGui"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 350
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = guiParent
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 225, 0, 104)
+frame.Position = UDim2.new(0.5, -112, 0.2, 0)
+frame.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = screenGui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(220, 20, 40)
+stroke.Thickness = 1.5
+stroke.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -16, 0, 26)
+title.Position = UDim2.new(0, 8, 0, 4)
+title.BackgroundTransparency = 1
+title.Text = "DAVI AUTO SHOOT ALL NEAR"
+title.TextColor3 = Color3.fromRGB(255, 65, 80)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 11
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(1, -16, 0, 32)
+toggleBtn.Position = UDim2.new(0, 8, 0, 32)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(205, 35, 50)
+toggleBtn.TextColor3 = Color3.new(1, 1, 1)
+toggleBtn.Text = "Auto Shoot All Near: OFF"
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 11
+toggleBtn.Parent = frame
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 7)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -16, 0, 24)
+statusLbl.Position = UDim2.new(0, 8, 0, 70)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Targets in range: 0"
+statusLbl.TextColor3 = Color3.fromRGB(190, 190, 200)
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 10
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.Parent = frame
+
+toggleBtn.MouseButton1Click:Connect(function()
+	Config.AutoShootClosest = not Config.AutoShootClosest
+	toggleBtn.Text = Config.AutoShootClosest and "Auto Shoot All Near: ON" or "Auto Shoot All Near: OFF"
+	toggleBtn.BackgroundColor3 = Config.AutoShootClosest and Color3.fromRGB(35, 155, 75) or Color3.fromRGB(205, 35, 50)
+end)
+
+task.spawn(function()
+	while task.wait(Config.FireInterval) do
+		local nearby = getClosestPlayers(Config.MaxRange)
+		statusLbl.Text = "Targets in range: " .. tostring(#nearby)
+
+		if Config.AutoShootClosest and #nearby > 0 then
+			local weapon = findGunOrWeapon()
+			if weapon then
+				for _, entry in ipairs(nearby) do
+					if not Config.AutoShootClosest then break end
+					if entry.aimPart and entry.aimPart.Parent then
+						shootAtPart(weapon, entry.aimPart)
+						task.wait(0.05)
+					end
+				end
+			end
+		end
+	end
+end)
